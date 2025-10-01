@@ -76,13 +76,18 @@ public class AdminController : ControllerBase
     }
 
     [HttpPut("vehicles/{id}/verify")]
-    public async Task<ActionResult> VerifyUpdateVehicle(int id, [FromBody] VerifyOTPRequest otpRequest, [FromQuery] Vehicle updatedVehicle)
+    public async Task<ActionResult> VerifyUpdateVehicle(int id, [FromBody] VerifyUpdateVehicleRequest request)
     {
         try
         {
-            if (!await _otpService.ValidateOTP(otpRequest.Identifier, otpRequest.OTPCode, $"UpdateVehicle_{id}"))
+            if (!await _otpService.ValidateOTP(request.Identifier, request.OTPCode, $"UpdateVehicle_{id}"))
             {
                 return BadRequest(new { message = "Invalid or expired OTP" });
+            }
+
+            if (request.VehicleData == null)
+            {
+                return BadRequest(new { message = "Vehicle data is required" });
             }
 
             var vehicle = await _context.Vehicles.FindAsync(id);
@@ -92,13 +97,26 @@ public class AdminController : ControllerBase
                 return NotFound(new { message = "Vehicle not found" });
             }
 
-            vehicle.Make = updatedVehicle.Make ?? vehicle.Make;
-            vehicle.Model = updatedVehicle.Model ?? vehicle.Model;
-            vehicle.Year = updatedVehicle.Year != 0 ? updatedVehicle.Year : vehicle.Year;
-            vehicle.Price = updatedVehicle.Price != 0 ? updatedVehicle.Price : vehicle.Price;
-            vehicle.Color = updatedVehicle.Color ?? vehicle.Color;
-            vehicle.Mileage = updatedVehicle.Mileage != 0 ? updatedVehicle.Mileage : vehicle.Mileage;
-            vehicle.Status = updatedVehicle.Status ?? vehicle.Status;
+            if (!string.IsNullOrEmpty(request.VehicleData.Make))
+                vehicle.Make = request.VehicleData.Make;
+            
+            if (!string.IsNullOrEmpty(request.VehicleData.Model))
+                vehicle.Model = request.VehicleData.Model;
+            
+            if (request.VehicleData.Year.HasValue && request.VehicleData.Year.Value > 0)
+                vehicle.Year = request.VehicleData.Year.Value;
+            
+            if (request.VehicleData.Price.HasValue && request.VehicleData.Price.Value > 0)
+                vehicle.Price = request.VehicleData.Price.Value;
+            
+            if (!string.IsNullOrEmpty(request.VehicleData.Color))
+                vehicle.Color = request.VehicleData.Color;
+            
+            if (request.VehicleData.Mileage.HasValue && request.VehicleData.Mileage.Value >= 0)
+                vehicle.Mileage = request.VehicleData.Mileage.Value;
+            
+            if (!string.IsNullOrEmpty(request.VehicleData.Status))
+                vehicle.Status = request.VehicleData.Status;
 
             await _context.SaveChangesAsync();
 
@@ -145,16 +163,11 @@ public class AdminController : ControllerBase
             var sale = await _context.Sales
                 .Include(s => s.Vehicle)
                 .Include(s => s.Customer)
-                .FirstOrDefaultAsync(s => s.Id == request.VehicleId);
+                .FirstOrDefaultAsync(s => s.VehicleId == request.VehicleId && s.Status == "Pending");
 
             if (sale == null)
             {
-                return NotFound(new { message = "Sale not found" });
-            }
-
-            if (sale.Status != "Pending")
-            {
-                return BadRequest(new { message = "Sale is not in pending status" });
+                return NotFound(new { message = "No pending sale found for this vehicle" });
             }
 
             sale.Status = "Completed";

@@ -56,23 +56,33 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("register/verify")]
-    public async Task<ActionResult<AuthResponse>> VerifyRegistration([FromBody] VerifyOTPRequest otpRequest, [FromQuery] string username, [FromQuery] string password, [FromQuery] string role = "Customer")
+    public async Task<ActionResult<AuthResponse>> VerifyRegistration([FromBody] VerifyRegistrationRequest request)
     {
         try
         {
-            if (!await _otpService.ValidateOTP(otpRequest.Identifier, otpRequest.OTPCode, "Register"))
+            if (!await _otpService.ValidateOTP(request.Email, request.OTPCode, "Register"))
             {
                 return BadRequest(new { message = "Invalid or expired OTP" });
             }
 
-            var passwordHash = BCrypt.Net.BCrypt.HashPassword(password);
+            if (await _context.Users.AnyAsync(u => u.Email == request.Email))
+            {
+                return BadRequest(new { message = "Email already exists" });
+            }
+
+            if (await _context.Users.AnyAsync(u => u.Username == request.Username))
+            {
+                return BadRequest(new { message = "Username already exists" });
+            }
+
+            var passwordHash = BCrypt.Net.BCrypt.HashPassword(request.Password);
 
             var user = new User
             {
-                Username = username,
-                Email = otpRequest.Identifier,
+                Username = request.Username,
+                Email = request.Email,
                 PasswordHash = passwordHash,
-                Role = role == "Admin" ? "Admin" : "Customer",
+                Role = request.Role == "Admin" ? "Admin" : "Customer",
                 CreatedAt = DateTime.UtcNow
             };
 
